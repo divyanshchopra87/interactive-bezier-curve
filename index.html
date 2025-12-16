@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Interactive Bézier Rope</title>
+<style>
+  body {
+    margin: 0;
+    background: #0f0f0f;
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<script>
+/* ============================
+   Canvas Setup
+============================ */
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener("resize", resize);
+resize();
+
+/* ============================
+   Vector Utilities
+============================ */
+class Vec2 {
+  constructor(x = 0, y = 0) {
+    this.x = x;
+    this.y = y;
+  }
+
+  add(v) { return new Vec2(this.x + v.x, this.y + v.y); }
+  sub(v) { return new Vec2(this.x - v.x, this.y - v.y); }
+  scale(s) { return new Vec2(this.x * s, this.y * s); }
+
+  length() {
+    return Math.sqrt(this.x * this.x + this.y * this.y);
+  }
+
+  normalize() {
+    const len = this.length() || 1;
+    return this.scale(1 / len);
+  }
+}
+
+/* ============================
+   Bézier Math
+============================ */
+function bezierPoint(t, p0, p1, p2, p3) {
+  const u = 1 - t;
+  const tt = t * t;
+  const uu = u * u;
+
+  return p0.scale(uu * u)
+    .add(p1.scale(3 * uu * t))
+    .add(p2.scale(3 * u * tt))
+    .add(p3.scale(tt * t));
+}
+
+function bezierTangent(t, p0, p1, p2, p3) {
+  const u = 1 - t;
+
+  return p1.sub(p0).scale(3 * u * u)
+    .add(p2.sub(p1).scale(6 * u * t))
+    .add(p3.sub(p2).scale(3 * t * t));
+}
+
+/* ============================
+   Spring Point
+============================ */
+class SpringPoint {
+  constructor(pos) {
+    this.position = pos;
+    this.velocity = new Vec2();
+    this.target = pos;
+  }
+
+  update(dt) {
+    const k = 15;       // stiffness
+    const damping = 6;  // damping
+
+    const force = this.position
+      .sub(this.target)
+      .scale(-k)
+      .sub(this.velocity.scale(damping));
+
+    this.velocity = this.velocity.add(force.scale(dt));
+    this.position = this.position.add(this.velocity.scale(dt));
+  }
+}
+
+/* ============================
+   Control Points
+============================ */
+const P0 = new Vec2(150, canvas.height / 2);
+const P3 = new Vec2(canvas.width - 150, canvas.height / 2);
+
+const P1 = new SpringPoint(new Vec2(canvas.width / 3, canvas.height / 2));
+const P2 = new SpringPoint(new Vec2(canvas.width * 2 / 3, canvas.height / 2));
+
+/* ============================
+   Input
+============================ */
+let mouse = new Vec2(canvas.width / 2, canvas.height / 2);
+
+window.addEventListener("mousemove", e => {
+  mouse = new Vec2(e.clientX, e.clientY);
+
+  P1.target = mouse.add(new Vec2(-120, 0));
+  P2.target = mouse.add(new Vec2(120, 0));
+});
+
+/* ============================
+   Rendering
+============================ */
+function drawPoint(p, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Control polygon
+  ctx.strokeStyle = "#333";
+  ctx.beginPath();
+  ctx.moveTo(P0.x, P0.y);
+  ctx.lineTo(P1.position.x, P1.position.y);
+  ctx.lineTo(P2.position.x, P2.position.y);
+  ctx.lineTo(P3.x, P3.y);
+  ctx.stroke();
+
+  // Bézier curve
+  ctx.strokeStyle = "#00ffd5";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+
+  for (let t = 0; t <= 1; t += 0.01) {
+    const p = bezierPoint(t, P0, P1.position, P2.position, P3);
+    if (t === 0) ctx.moveTo(p.x, p.y);
+    else ctx.lineTo(p.x, p.y);
+  }
+  ctx.stroke();
+
+  // Tangents
+  ctx.strokeStyle = "#ff0066";
+  for (let t = 0; t <= 1; t += 0.1) {
+    const p = bezierPoint(t, P0, P1.position, P2.position, P3);
+    const tan = bezierTangent(t, P0, P1.position, P2.position, P3)
+      .normalize()
+      .scale(25);
+
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x + tan.x, p.y + tan.y);
+    ctx.stroke();
+  }
+
+  // Control points
+  drawPoint(P0, "#ffffff");
+  drawPoint(P3, "#ffffff");
+  drawPoint(P1.position, "#ffaa00");
+  drawPoint(P2.position, "#ffaa00");
+}
+
+/* ============================
+   Loop
+============================ */
+let lastTime = performance.now();
+
+function loop(time) {
+  const dt = (time - lastTime) / 1000;
+  lastTime = time;
+
+  P1.update(dt);
+  P2.update(dt);
+
+  draw();
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
